@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Threading;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
@@ -91,6 +92,55 @@ namespace AutoBuilder.Editor
             catch (Exception exception)
             {
                 Debug.LogError($"[AutoBuilder] Tar compression failed: {exception.Message}");
+                return false;
+            }
+        }
+
+        public static bool CreateZipClean(string sourceFolder, string targetZipPath)
+        {
+            try
+            {
+                if (!Directory.Exists(sourceFolder))
+                {
+                    Debug.LogError($"[AutoBuilder] Source folder for zip does not exist: {sourceFolder}");
+                    return false;
+                }
+
+                if (File.Exists(targetZipPath))
+                {
+                    DeleteFileWithRetries(targetZipPath);
+                }
+
+                var parentDir = Path.GetDirectoryName(targetZipPath);
+                if (!string.IsNullOrEmpty(parentDir) && !Directory.Exists(parentDir))
+                {
+                    Directory.CreateDirectory(parentDir);
+                }
+
+                var normalizedRoot = Path.GetFullPath(sourceFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                var allFiles = Directory.GetFiles(normalizedRoot, "*", SearchOption.AllDirectories);
+
+                using (var archive = ZipFile.Open(targetZipPath, ZipArchiveMode.Create))
+                {
+                    foreach (var filePath in allFiles)
+                    {
+                        var relativePath = filePath.Substring(normalizedRoot.Length + 1);
+                        if (relativePath.IndexOf("_BurstDebugInformation_DoNotShip", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            relativePath.IndexOf("_BackUpThisFolder_ButDontShipItWithYourGame", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            continue;
+                        }
+
+                        var entryName = relativePath.Replace('\\', '/');
+                        archive.CreateEntryFromFile(filePath, entryName, System.IO.Compression.CompressionLevel.Optimal);
+                    }
+                }
+
+                return File.Exists(targetZipPath);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogError($"[AutoBuilder] Clean zip compression failed: {exception.Message}");
                 return false;
             }
         }

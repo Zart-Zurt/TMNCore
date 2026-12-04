@@ -15,10 +15,19 @@ namespace AutoBuilder.Editor
     public class SteamBuildConfigSO : ScriptableObject
     {
         private const string SteamPasswordPrefKey = "AutoBuilder_Steam_Password";
+        private const string DriveClientIdPrefKey = "AutoBuilder_Drive_ClientId";
+        private const string DriveClientSecretPrefKey = "AutoBuilder_Drive_ClientSecret";
 
         [SerializeField] private SteamSubPlatform subPlatform = SteamSubPlatform.Local;
+        [SerializeField] private StandaloneScriptingBackend scriptingBackend = StandaloneScriptingBackend.Mono;
+        [SerializeField] private Il2CppCompilerConfiguration il2CppCompilerConfig = Il2CppCompilerConfiguration.Release;
         [SerializeField] private bool autoZip = true;
         [SerializeField] private bool autoRun = true;
+        [SerializeField] private bool autoUploadToDrive;
+        [SerializeField] private GoogleDriveUploadMode driveUploadMode = GoogleDriveUploadMode.GoogleDriveApi;
+        [SerializeField] private string driveFolderUrlOrId = "";
+        [SerializeField] private string driveLocalSyncFolderPath = "";
+        [SerializeField] private string driveRcloneRemotePath = "gdrive:Builds";
         [SerializeField] private string steamDemoSdkPath = "";
         [SerializeField] private string steamPlaytestSdkPath = "";
         [SerializeField] private string steamSdkPath = "";
@@ -105,6 +114,60 @@ namespace AutoBuilder.Editor
         {
             get => autoUploadToSteam;
             set => autoUploadToSteam = value;
+        }
+
+        public StandaloneScriptingBackend ScriptingBackend
+        {
+            get => scriptingBackend;
+            set => scriptingBackend = value;
+        }
+
+        public Il2CppCompilerConfiguration Il2CppCompilerConfig
+        {
+            get => il2CppCompilerConfig;
+            set => il2CppCompilerConfig = value;
+        }
+
+        public bool AutoUploadToDrive
+        {
+            get => autoUploadToDrive;
+            set => autoUploadToDrive = value;
+        }
+
+        public GoogleDriveUploadMode DriveUploadMode
+        {
+            get => driveUploadMode;
+            set => driveUploadMode = value;
+        }
+
+        public string DriveFolderUrlOrId
+        {
+            get => driveFolderUrlOrId;
+            set => driveFolderUrlOrId = value;
+        }
+
+        public string DriveLocalSyncFolderPath
+        {
+            get => driveLocalSyncFolderPath;
+            set => driveLocalSyncFolderPath = value;
+        }
+
+        public string DriveRcloneRemotePath
+        {
+            get => driveRcloneRemotePath;
+            set => driveRcloneRemotePath = value;
+        }
+
+        public string DriveClientId
+        {
+            get => EditorPrefs.GetString(DriveClientIdPrefKey, "");
+            set => EditorPrefs.SetString(DriveClientIdPrefKey, value ?? "");
+        }
+
+        public string DriveClientSecret
+        {
+            get => EditorPrefs.GetString(DriveClientSecretPrefKey, "");
+            set => EditorPrefs.SetString(DriveClientSecretPrefKey, value ?? "");
         }
     }
 }

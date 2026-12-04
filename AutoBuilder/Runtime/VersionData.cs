@@ -15,6 +15,7 @@ namespace AutoBuilder
         public string lastAndroidVersion = "None";
         public string lastIosVersion = "None";
         public string lastWebGlVersion = "None";
+        public string lastDriveVersion = "None";
 
         public string BaseName
         {
@@ -74,6 +75,12 @@ namespace AutoBuilder
         {
             get => lastWebGlVersion;
             set => lastWebGlVersion = value;
+        }
+
+        public string LastDriveVersion
+        {
+            get => lastDriveVersion;
+            set => lastDriveVersion = value;
         }
     }
 }

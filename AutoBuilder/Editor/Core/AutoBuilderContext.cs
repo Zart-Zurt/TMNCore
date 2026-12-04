@@ -23,6 +23,8 @@ namespace AutoBuilder.Editor
         private string _androidKeystorePasswordOverride = "";
         private string _androidKeyAliasOverride = "";
         private string _androidKeyPasswordOverride = "";
+        private ScriptingImplementation? _standaloneScriptingBackendOverride;
+        private string _driveFolderOverride = "";
 
         public string BaseName
         {
@@ -118,6 +120,18 @@ namespace AutoBuilder.Editor
         {
             get => _androidKeyPasswordOverride;
             set => _androidKeyPasswordOverride = value ?? "";
+        }
+
+        public ScriptingImplementation? StandaloneScriptingBackendOverride
+        {
+            get => _standaloneScriptingBackendOverride;
+            set => _standaloneScriptingBackendOverride = value;
+        }
+
+        public string DriveFolderOverride
+        {
+            get => _driveFolderOverride;
+            set => _driveFolderOverride = value ?? "";
         }
 
         public string OutputDirectory => Path.GetFullPath(Path.Combine(Application.dataPath, "../Builds"));

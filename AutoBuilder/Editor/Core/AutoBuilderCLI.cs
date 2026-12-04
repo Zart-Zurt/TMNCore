@@ -269,6 +269,30 @@ namespace AutoBuilder.Editor
             {
                 context.AndroidKeyPasswordOverride = keyPass;
             }
+
+            if (TryGetArg(args, "-autoBuilderBackend", out var backendArg))
+            {
+                var normalized = backendArg.Trim().ToLowerInvariant();
+                if (normalized == "il2cpp")
+                {
+                    context.StandaloneScriptingBackendOverride = ScriptingImplementation.IL2CPP;
+                }
+                else if (normalized == "mono" || normalized == "mono2x")
+                {
+                    context.StandaloneScriptingBackendOverride = ScriptingImplementation.Mono2x;
+                }
+            }
+            else if (TryGetBoolArg(args, "-autoBuilderIl2cpp", out var useIl2cpp))
+            {
+                context.StandaloneScriptingBackendOverride = useIl2cpp
+                    ? ScriptingImplementation.IL2CPP
+                    : ScriptingImplementation.Mono2x;
+            }
+
+            if (TryGetArg(args, "-autoBuilderDriveFolder", out var driveFolder))
+            {
+                context.DriveFolderOverride = driveFolder;
+            }
         }
 
         private static VersionData LoadVersionData()
