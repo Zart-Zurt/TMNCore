@@ -21,7 +21,10 @@ namespace AutoBuilder.Editor
         private const string DriveScope = "https://www.googleapis.com/auth/drive.file";
         private const int ChunkSizeBytes = 8 * 1024 * 1024;
 
-        private static readonly HttpClient HttpClient = new HttpClient
+        private static readonly HttpClient HttpClient = new HttpClient(new HttpClientHandler
+        {
+            AllowAutoRedirect = false
+        })
         {
             Timeout = TimeSpan.FromMinutes(15)
         };
@@ -255,7 +258,10 @@ namespace AutoBuilder.Editor
             }
             catch (Exception exception)
             {
-                Debug.LogError($"[AutoBuilder Drive] Upload failed: {exception.Message}");
+                var detail = exception.InnerException != null
+                    ? $"{exception.Message} ({exception.InnerException.Message})"
+                    : exception.Message;
+                Debug.LogError($"[AutoBuilder Drive] Upload failed: {detail}");
                 success = false;
             }
 
