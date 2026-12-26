@@ -1,11 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
-using System.IO.Compression;
+using System.Linq;
+using System.Net;
 using System.Net.Http;
-using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
-using Renci.SshNet;
 using UnityEditor;
 using UnityEngine;
 
@@ -26,229 +25,219 @@ namespace AutoBuilder.Editor
                 return false;
             }
 
-            var cleanVersion = version.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? version : $"v{version}";
             var slug = config.GetEffectiveGameSlug();
+            if (string.IsNullOrWhiteSpace(slug))
+            {
+                Debug.LogError("[AutoBuilder Penta] Game Slug is required for Penta HTTPS deployment.");
+                return false;
+            }
+
+            var secretKey = config.GetEffectiveSecretKey();
+            if (string.IsNullOrWhiteSpace(secretKey))
+            {
+                Debug.LogError("[AutoBuilder Penta] Editor Secret Key is required. Paste 'EDITOR / SERVER SECRET KEY (X-PENTA-SECRET-KEY)' from Penta Project Settings.");
+                return false;
+            }
+
+            var cleanVersion = version.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? version : $"v{version}";
             var serverUrl = config.GetEffectiveServerUrl();
-            var apiKey = config.GetEffectiveApiKey();
             var aspectRatio = config.GetEffectiveAspectRatio();
-            var host = config.GetEffectiveSshHost();
-            var port = config.GetEffectiveSshPort();
-            var username = config.GetEffectiveSshUsername();
-            var password = config.SshPassword;
-            var remoteBasePath = config.GetEffectiveSshRemotePath();
+            var uploadEndpoint = $"{serverUrl}/api/games/{slug}/webgl/upload";
+
+            var files = CollectBuildFiles(webGlBuildFolder);
+            if (files.Count == 0)
+            {
+                Debug.LogError($"[AutoBuilder Penta] No deployable files found in: {webGlBuildFolder}");
+                return false;
+            }
+
+            var hasIndexHtml = files.Any(fileItem => string.Equals(fileItem.RelativePath, "index.html", StringComparison.OrdinalIgnoreCase));
+            if (!hasIndexHtml)
+            {
+                Debug.LogError($"[AutoBuilder Penta] Missing index.html in build folder: {webGlBuildFolder}");
+                return false;
+            }
+
+            var orderedFiles = files
+                .OrderBy(fileItem => string.Equals(fileItem.RelativePath, "index.html", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+                .ThenBy(fileItem => fileItem.RelativePath, StringComparer.OrdinalIgnoreCase)
+                .ToList();
 
             try
             {
-                var sshSynced = await Task.Run(() => SyncToRemoteVpsViaSshNet(webGlBuildFolder, slug, cleanVersion, host, port, username, password, remoteBasePath));
-                if (!sshSynced)
+                using var httpClient = new HttpClient
                 {
-                    Debug.LogError("[AutoBuilder Penta] SSH sync could not be completed. Aborting deployment.");
-                    return false;
-                }
+                    Timeout = TimeSpan.FromMinutes(5)
+                };
+                httpClient.DefaultRequestHeaders.Add("x-penta-secret-key", secretKey);
 
-                var relativeUrl = $"/prototypes/{slug}/{cleanVersion}/index.html";
-                var registered = await RegisterBuildToPentaApiAsync(serverUrl, apiKey, slug, baseName, cleanVersion, relativeUrl, aspectRatio);
+                Debug.Log($"[AutoBuilder Penta] Starting HTTPS upload to {uploadEndpoint} ({orderedFiles.Count} files, {cleanVersion})...");
+
+                var total = orderedFiles.Count;
+                for (var i = 0; i < total; i++)
+                {
+                    var fileItem = orderedFiles[i];
+                    var isFinalFile = i == total - 1;
+                    var sizeMb = fileItem.Length / (1024.0 * 1024.0);
+
+                    Debug.Log($"[AutoBuilder Penta] Uploading ({i + 1}/{total}): {fileItem.RelativePath} ({sizeMb:F2} MB)...");
+
+                    var uploaded = await UploadFileWithRetryAsync(
+                        httpClient,
+                        uploadEndpoint,
+                        fileItem.FullPath,
+                        fileItem.RelativePath,
+                        cleanVersion,
+                        baseName,
+                        aspectRatio,
+                        isFinalFile);
+
+                    if (!uploaded)
+                    {
+                        Debug.LogError($"[AutoBuilder Penta] Failed while uploading {fileItem.RelativePath}. Aborting deployment.");
+                        return false;
+                    }
+                }
 
                 var webPlayerUrl = $"{serverUrl}/games/{slug}/webgl";
+                Debug.Log($"[AutoBuilder Penta] WebGL build deployed and live via HTTPS! Player URL: {webPlayerUrl}");
 
-                if (registered)
+                if (!Application.isBatchMode)
                 {
-                    Debug.Log($"[AutoBuilder Penta] WebGL build deployed and live! Player URL: {webPlayerUrl}");
-
-                    if (!Application.isBatchMode)
+                    EditorApplication.delayCall += () =>
                     {
-                        EditorApplication.delayCall += () =>
+                        var open = EditorUtility.DisplayDialog(
+                            "Penta Deployment Success",
+                            $"WebGL build {cleanVersion} was successfully deployed to Penta via HTTPS!\n\nOpen WebGL player in browser now?",
+                            "Open in Browser",
+                            "Close");
+
+                        if (open)
                         {
-                            var open = EditorUtility.DisplayDialog(
-                                "Penta Deployment Success",
-                                $"WebGL build {cleanVersion} was successfully deployed to Penta VPS via SSH!\n\nOpen WebGL player in browser now?",
-                                "Open in Browser",
-                                "Close");
-
-                            if (open)
-                            {
-                                Application.OpenURL(webPlayerUrl);
-                            }
-                        };
-                    }
+                            Application.OpenURL(webPlayerUrl);
+                        }
+                    };
                 }
 
-                return registered;
-            }
-            catch (Exception exception)
-            {
-                Debug.LogError($"[AutoBuilder Penta] Deployment failed: {exception.Message}");
-                return false;
-            }
-        }
-
-        private static bool SyncToRemoteVpsViaSshNet(string webGlBuildFolder, string slug, string cleanVersion, string host, int port, string username, string password, string remoteBasePath)
-        {
-            Debug.Log($"[AutoBuilder Penta] Packaging WebGL build: {slug} ({cleanVersion})...");
-
-            var tempArchiveName = $"proto_{slug}_{cleanVersion}_{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}.tar.gz";
-            var tempArchivePath = Path.Combine(Path.GetTempPath(), tempArchiveName);
-
-            try
-            {
-                var tarSuccess = CreateTarGz(webGlBuildFolder, tempArchivePath);
-                if (!tarSuccess || !File.Exists(tempArchivePath))
-                {
-                    Debug.LogError("[AutoBuilder Penta] Failed to create tar.gz archive.");
-                    return false;
-                }
-
-                Debug.Log($"[AutoBuilder Penta] Connecting directly to VPS via C# SSH ({username}@{host}:{port})...");
-                var connectionInfo = new ConnectionInfo(host, port, username, new PasswordAuthenticationMethod(username, password))
-                {
-                    Timeout = TimeSpan.FromSeconds(30)
-                };
-
-                using var sftp = new SftpClient(connectionInfo);
-                sftp.Connect();
-                Debug.Log("[AutoBuilder Penta] SFTP Connected.");
-
-                var remoteArchivePath = $"{remoteBasePath}/{tempArchiveName}";
-                var remoteDestDir = $"{remoteBasePath}/public/prototypes/{slug}/{cleanVersion}";
-
-                Debug.Log($"[AutoBuilder Penta] Uploading archive to {remoteArchivePath}...");
-                using (var fileStream = File.OpenRead(tempArchivePath))
-                {
-                    sftp.UploadFile(fileStream, remoteArchivePath, true);
-                }
-                sftp.Disconnect();
-
-                using var ssh = new SshClient(connectionInfo);
-                ssh.Connect();
-                Debug.Log("[AutoBuilder Penta] SSH Connected.");
-
-                Debug.Log($"[AutoBuilder Penta] Extracting remote archive to {remoteDestDir}...");
-                var extractCmd = $"mkdir -p {remoteDestDir} && tar -xzf {remoteArchivePath} -C {remoteDestDir} && rm -f {remoteArchivePath}";
-                var result = ssh.RunCommand(extractCmd);
-                if (result.ExitStatus != 0)
-                {
-                    Debug.LogError($"[AutoBuilder Penta] Remote extraction failed: {result.Error} {result.Result}");
-                    return false;
-                }
-
-                Debug.Log("[AutoBuilder Penta] Syncing files into penta-web Docker container...");
-                var dockerCommands = new[]
-                {
-                    $"docker exec penta-web mkdir -p /app/public/prototypes/{slug}/{cleanVersion}",
-                    $"docker cp {remoteDestDir}/. penta-web:/app/public/prototypes/{slug}/{cleanVersion}/",
-                    $"docker exec penta-web chmod -R 755 /app/public/prototypes/{slug}/{cleanVersion}",
-                    "docker restart penta-web"
-                };
-
-                foreach (var cmd in dockerCommands)
-                {
-                    var cmdResult = ssh.RunCommand(cmd);
-                    if (cmdResult.ExitStatus != 0)
-                    {
-                        Debug.LogWarning($"[AutoBuilder Penta] Docker container command warning ({cmd}): {cmdResult.Error} {cmdResult.Result}");
-                    }
-                }
-
-                ssh.Disconnect();
-                Debug.Log("[AutoBuilder Penta] Prototype files synchronized and live on VPS!");
                 return true;
             }
             catch (Exception exception)
             {
-                Debug.LogError($"[AutoBuilder Penta] SSH/SFTP deployment failed: {exception.Message}\n{exception.StackTrace}");
+                Debug.LogError($"[AutoBuilder Penta] HTTPS deployment failed: {exception.Message}");
                 return false;
             }
-            finally
+        }
+
+        private static List<(string FullPath, string RelativePath, long Length)> CollectBuildFiles(string webGlBuildFolder)
+        {
+            var rootFullPath = Path.GetFullPath(webGlBuildFolder)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+            var result = new List<(string FullPath, string RelativePath, long Length)>();
+            foreach (var fullPath in Directory.GetFiles(rootFullPath, "*", SearchOption.AllDirectories))
             {
-                if (File.Exists(tempArchivePath))
+                var fileName = Path.GetFileName(fullPath);
+                if (string.Equals(fileName, ".DS_Store", StringComparison.OrdinalIgnoreCase) ||
+                    fileName.EndsWith(".meta", StringComparison.OrdinalIgnoreCase))
                 {
-                    try
-                    {
-                        File.Delete(tempArchivePath);
-                    }
-                    catch
-                    {
-                    }
+                    continue;
                 }
+
+                var relativePath = fullPath
+                    .Substring(rootFullPath.Length)
+                    .TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                    .Replace('\\', '/');
+
+                var fileInfo = new FileInfo(fullPath);
+                result.Add((fullPath, relativePath, fileInfo.Length));
             }
+
+            return result;
         }
 
-        private static bool CreateTarGz(string sourceDir, string destinationTarGzPath)
+        private static async Task<bool> UploadFileWithRetryAsync(
+            HttpClient httpClient,
+            string endpoint,
+            string fullPath,
+            string relativePath,
+            string cleanVersion,
+            string baseName,
+            string aspectRatio,
+            bool isFinalFile)
         {
-            var systemTar = "tar.exe";
-            var parentDir = Path.GetDirectoryName(sourceDir);
-            var folderName = Path.GetFileName(sourceDir);
-
-            var code = ProcessRunner.Run(systemTar, $"-czf \"{destinationTarGzPath}\" -C \"{sourceDir}\" .", sourceDir, true);
-            if (code == 0 && File.Exists(destinationTarGzPath))
-            {
-                return true;
-            }
-
-            return false;
-        }
-
-
-        private static async Task<bool> RegisterBuildToPentaApiAsync(string serverUrl, string apiKey, string slug, string baseName, string version, string buildUrl, string aspectRatio)
-        {
-            if (string.IsNullOrEmpty(serverUrl))
-            {
-                return false;
-            }
-
-            var endpoint = $"{serverUrl}/api/games/{slug}/webgl";
-
-            var payload = new PentaWebGlPayload
-            {
-                title = $"{baseName} WebGL {version}",
-                version = version,
-                buildUrl = buildUrl,
-                aspectRatio = aspectRatio,
-                notes = "Automated deploy via Unity AutoBuilder Native SSH",
-                makeActive = true
-            };
-
-            var json = JsonUtility.ToJson(payload);
-
-            using var httpClient = new HttpClient();
-            if (!string.IsNullOrEmpty(apiKey))
-            {
-                httpClient.DefaultRequestHeaders.Add("x-penta-api-key", apiKey);
-            }
-
+            var fileBytes = File.ReadAllBytes(fullPath);
+            var fileName = Path.GetFileName(fullPath);
             const int maxRetries = 3;
+
             for (var attempt = 1; attempt <= maxRetries; attempt++)
             {
                 try
                 {
-                    using var content = new StringContent(json, Encoding.UTF8, "application/json");
-                    var response = await httpClient.PostAsync(endpoint, content);
+                    using var formData = new MultipartFormDataContent();
+                    using var fileContent = new ByteArrayContent(fileBytes);
+                    formData.Add(fileContent, "file", fileName);
+                    formData.Add(new StringContent(cleanVersion), "version");
+                    formData.Add(new StringContent(relativePath), "relativePath");
+                    formData.Add(new StringContent(isFinalFile ? "true" : "false"), "registerBuild");
+
+                    if (isFinalFile)
+                    {
+                        formData.Add(new StringContent($"{baseName} WebGL {cleanVersion}"), "title");
+                        formData.Add(new StringContent(aspectRatio), "aspectRatio");
+                        formData.Add(new StringContent("true"), "makeActive");
+                        formData.Add(new StringContent("Automated deploy via Unity AutoBuilder HTTPS"), "notes");
+                    }
+
+                    using var response = await httpClient.PostAsync(endpoint, formData);
                     var responseBody = await response.Content.ReadAsStringAsync();
 
                     if (response.IsSuccessStatusCode)
                     {
-                        Debug.Log($"[AutoBuilder Penta] Successfully registered WebGL build in Penta API: {responseBody}");
+                        if (isFinalFile)
+                        {
+                            Debug.Log($"[AutoBuilder Penta] Build registered in Penta API: {responseBody}");
+                        }
+
                         return true;
                     }
 
-                    if ((int)response.StatusCode >= 500 && attempt < maxRetries)
+                    var statusCode = (int)response.StatusCode;
+                    if (response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.Forbidden)
                     {
-                        Debug.LogWarning($"[AutoBuilder Penta] API registration returned [{(int)response.StatusCode}], retrying ({attempt}/{maxRetries})...");
+                        Debug.LogError($"[AutoBuilder Penta] Authentication failed [{statusCode}]. Please verify 'EDITOR / SERVER SECRET KEY (X-PENTA-SECRET-KEY)' from Penta Project Settings. Response: {responseBody}");
+                        return false;
+                    }
+
+                    if (response.StatusCode == HttpStatusCode.RequestEntityTooLarge)
+                    {
+                        Debug.LogError($"[AutoBuilder Penta] File {relativePath} exceeded server upload size limit [413]. Response: {responseBody}");
+                        return false;
+                    }
+
+                    if (response.StatusCode == HttpStatusCode.BadRequest)
+                    {
+                        Debug.LogError($"[AutoBuilder Penta] Upload rejected [400] for {relativePath}: {responseBody}");
+                        return false;
+                    }
+
+                    if (statusCode >= 500 && attempt < maxRetries)
+                    {
+                        Debug.LogWarning($"[AutoBuilder Penta] Upload returned [{statusCode}] for {relativePath}, retrying ({attempt}/{maxRetries})...");
                         await Task.Delay(2000 * attempt);
                         continue;
                     }
 
-                    Debug.LogWarning($"[AutoBuilder Penta] API registration returned [{(int)response.StatusCode}]: {responseBody}");
+                    Debug.LogError($"[AutoBuilder Penta] Upload failed [{statusCode}] for {relativePath}: {responseBody}");
                     return false;
                 }
                 catch (Exception exception) when (attempt < maxRetries)
                 {
-                    Debug.LogWarning($"[AutoBuilder Penta] Request failed on attempt {attempt}: {exception.Message}. Retrying...");
+                    Debug.LogWarning($"[AutoBuilder Penta] Upload attempt {attempt} failed for {relativePath}: {exception.Message}. Retrying...");
                     await Task.Delay(2000 * attempt);
                 }
                 catch (Exception exception)
                 {
-                    Debug.LogWarning($"[AutoBuilder Penta] Could not reach Penta API at {endpoint}: {exception.Message}");
+                    Debug.LogError($"[AutoBuilder Penta] Could not upload {relativePath} to {endpoint}: {exception.Message}");
                     return false;
                 }
             }

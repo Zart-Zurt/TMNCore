@@ -8,8 +8,7 @@ namespace AutoBuilder.Editor
     public class WebGlBuildConfigSO : ScriptableObject
     {
         private const string PentaApiKeyPrefKey = "AutoBuilder_WebGL_PentaApiKey";
-        private const string SshPasswordPrefKey = "AutoBuilder_WebGL_SshPassword";
-        private const string DefaultSshHost = "168.231.125.40";
+        private const string PentaSecretKeyPrefKey = "AutoBuilder_WebGL_PentaSecretKey";
 
         [SerializeField] private WebGLCompressionFormat compressionFormat = WebGLCompressionFormat.Disabled;
         [SerializeField] private string templateName = "PROJECT:PentaWebGL";
@@ -19,10 +18,6 @@ namespace AutoBuilder.Editor
         [SerializeField] private string pentaServerUrl = "https://penta.zart-zurt.com";
         [SerializeField] private string pentaGameSlug = "";
         [SerializeField] private string pentaAspectRatio = "9:16";
-        [SerializeField] private string sshHost = DefaultSshHost;
-        [SerializeField] private int sshPort = 22;
-        [SerializeField] private string sshUsername = "root";
-        [SerializeField] private string sshRemotePath = "/root/penta";
 
         public WebGLCompressionFormat CompressionFormat
         {
@@ -81,49 +76,25 @@ namespace AutoBuilder.Editor
             set => EditorPrefs.SetString(PentaApiKeyPrefKey, value ?? "");
         }
 
-        public string PentaAspectRatio
-        {
-            get => pentaAspectRatio;
-            set => pentaAspectRatio = value;
-        }
-
-        public string SshHost
-        {
-            get => sshHost;
-            set => sshHost = value;
-        }
-
-        public int SshPort
-        {
-            get => sshPort;
-            set => sshPort = value;
-        }
-
-        public string SshUsername
-        {
-            get => sshUsername;
-            set => sshUsername = value;
-        }
-
-        public string SshPassword
+        public string PentaSecretKey
         {
             get
             {
-                var envValue = Environment.GetEnvironmentVariable("AUTOBUILDER_SSH_PASSWORD");
+                var envValue = Environment.GetEnvironmentVariable("AUTOBUILDER_PENTA_SECRET_KEY");
                 if (!string.IsNullOrEmpty(envValue))
                 {
                     return envValue;
                 }
 
-                return EditorPrefs.GetString(SshPasswordPrefKey, "");
+                return EditorPrefs.GetString(PentaSecretKeyPrefKey, "");
             }
-            set => EditorPrefs.SetString(SshPasswordPrefKey, value ?? "");
+            set => EditorPrefs.SetString(PentaSecretKeyPrefKey, value ?? "");
         }
 
-        public string SshRemotePath
+        public string PentaAspectRatio
         {
-            get => sshRemotePath;
-            set => sshRemotePath = value;
+            get => pentaAspectRatio;
+            set => pentaAspectRatio = value;
         }
 
         public string GetEffectiveServerUrl()
@@ -171,29 +142,26 @@ namespace AutoBuilder.Editor
             return PentaSettingsReader.GetApiKey();
         }
 
+        public string GetEffectiveSecretKey()
+        {
+            var storedSecret = PentaSecretKey;
+            if (!string.IsNullOrWhiteSpace(storedSecret))
+            {
+                return storedSecret.Trim();
+            }
+
+            var storedApiKey = PentaApiKey;
+            if (!string.IsNullOrWhiteSpace(storedApiKey))
+            {
+                return storedApiKey.Trim();
+            }
+
+            return PentaSettingsReader.GetApiKey();
+        }
+
         public string GetEffectiveAspectRatio()
         {
             return string.IsNullOrEmpty(pentaAspectRatio) ? "9:16" : pentaAspectRatio.Trim();
-        }
-
-        public string GetEffectiveSshHost()
-        {
-            return string.IsNullOrEmpty(sshHost) ? DefaultSshHost : sshHost.Trim();
-        }
-
-        public int GetEffectiveSshPort()
-        {
-            return sshPort > 0 ? sshPort : 22;
-        }
-
-        public string GetEffectiveSshUsername()
-        {
-            return string.IsNullOrEmpty(sshUsername) ? "root" : sshUsername.Trim();
-        }
-
-        public string GetEffectiveSshRemotePath()
-        {
-            return string.IsNullOrEmpty(sshRemotePath) ? "/root/penta" : sshRemotePath.TrimEnd('/');
         }
     }
 }

@@ -36,23 +36,20 @@ namespace AutoBuilder.Editor
             _config.TemplateName = EditorGUILayout.TextField("WebGL Template", _config.TemplateName);
 
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Penta Studio WebGL Integration (SSH Remote)", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Penta Studio WebGL Integration (HTTPS Upload)", EditorStyles.boldLabel);
             _config.EnablePentaDeployment = EditorGUILayout.Toggle("Deploy to Penta", _config.EnablePentaDeployment);
 
             if (_config.EnablePentaDeployment)
             {
                 _config.PentaServerUrl = EditorGUILayout.TextField("Penta Server URL", _config.PentaServerUrl);
                 _config.PentaGameSlug = EditorGUILayout.TextField("Game Slug", _config.PentaGameSlug);
-                _config.PentaApiKey = EditorGUILayout.PasswordField("API Key", _config.PentaApiKey);
+                _config.PentaSecretKey = EditorGUILayout.PasswordField("Editor Secret Key", _config.PentaSecretKey);
                 _config.PentaAspectRatio = EditorGUILayout.TextField("Aspect Ratio", _config.PentaAspectRatio);
 
-                EditorGUILayout.Space(4);
-                EditorGUILayout.LabelField("SSH VPS Connection", EditorStyles.miniBoldLabel);
-                _config.SshHost = EditorGUILayout.TextField("SSH Host", _config.SshHost);
-                _config.SshPort = EditorGUILayout.IntField("SSH Port", _config.SshPort);
-                _config.SshUsername = EditorGUILayout.TextField("SSH Username", _config.SshUsername);
-                _config.SshPassword = EditorGUILayout.PasswordField("SSH Password", _config.SshPassword);
-                _config.SshRemotePath = EditorGUILayout.TextField("Remote Path", _config.SshRemotePath);
+                if (string.IsNullOrEmpty(_config.GetEffectiveSecretKey()))
+                {
+                    EditorGUILayout.HelpBox("Paste 'EDITOR / SERVER SECRET KEY (X-PENTA-SECRET-KEY)' from Penta Project Settings.", MessageType.Info);
+                }
 
                 EditorGUILayout.Space(4);
                 EditorGUILayout.BeginHorizontal();
