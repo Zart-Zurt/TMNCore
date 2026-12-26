@@ -175,7 +175,10 @@ namespace AutoBuilder.Editor
                     GUI.backgroundColor = new Color(1f, 0.7f, 0.2f);
                     if (GUILayout.Button($"Switch Platform to {ActiveBuilder.DisplayName}", GUILayout.Height(34)))
                     {
-                        SwitchPlatform(ActiveBuilder);
+                        var targetBuilder = ActiveBuilder;
+                        GUI.backgroundColor = Color.white;
+                        EditorApplication.delayCall += () => SwitchPlatform(targetBuilder);
+                        GUIUtility.ExitGUI();
                     }
                     GUI.backgroundColor = Color.white;
                 }
@@ -209,7 +212,9 @@ namespace AutoBuilder.Editor
             GUI.backgroundColor = Color.green;
             if (GUILayout.Button($"Build Project ({ActiveBuilder.DisplayName})", GUILayout.Height(42)))
             {
-                BuildProject();
+                GUI.backgroundColor = Color.white;
+                EditorApplication.delayCall += BuildProject;
+                GUIUtility.ExitGUI();
             }
             GUI.backgroundColor = Color.white;
         }

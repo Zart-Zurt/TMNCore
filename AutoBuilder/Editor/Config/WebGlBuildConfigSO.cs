@@ -9,6 +9,7 @@ namespace AutoBuilder.Editor
     {
         private const string PentaApiKeyPrefKey = "AutoBuilder_WebGL_PentaApiKey";
         private const string SshPasswordPrefKey = "AutoBuilder_WebGL_SshPassword";
+        private const string DefaultSshHost = "168.231.125.40";
 
         [SerializeField] private WebGLCompressionFormat compressionFormat = WebGLCompressionFormat.Disabled;
         [SerializeField] private string templateName = "PROJECT:PentaWebGL";
@@ -18,7 +19,7 @@ namespace AutoBuilder.Editor
         [SerializeField] private string pentaServerUrl = "https://penta.zart-zurt.com";
         [SerializeField] private string pentaGameSlug = "";
         [SerializeField] private string pentaAspectRatio = "9:16";
-        [SerializeField] private string sshHost = "72.62.38.185";
+        [SerializeField] private string sshHost = DefaultSshHost;
         [SerializeField] private int sshPort = 22;
         [SerializeField] private string sshUsername = "root";
         [SerializeField] private string sshRemotePath = "/root/penta";
@@ -177,7 +178,7 @@ namespace AutoBuilder.Editor
 
         public string GetEffectiveSshHost()
         {
-            return string.IsNullOrEmpty(sshHost) ? "72.62.38.185" : sshHost.Trim();
+            return string.IsNullOrEmpty(sshHost) ? DefaultSshHost : sshHost.Trim();
         }
 
         public int GetEffectiveSshPort()
