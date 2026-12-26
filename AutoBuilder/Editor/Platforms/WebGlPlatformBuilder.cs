@@ -173,6 +173,10 @@ namespace AutoBuilder.Editor
                 {
                     Directory.CreateDirectory(targetDir);
                     ProcessRunner.CopyDirectory(packageSource, targetDir);
+                    foreach (var metaFile in Directory.GetFiles(targetDir, "*.meta", SearchOption.AllDirectories))
+                    {
+                        File.Delete(metaFile);
+                    }
                     AssetDatabase.Refresh();
                     Debug.Log("[AutoBuilder] Automatically installed PentaWebGL template to Assets/WebGLTemplates/PentaWebGL.");
                 }
