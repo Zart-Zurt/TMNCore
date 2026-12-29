@@ -9,6 +9,7 @@ namespace AutoBuilder.Editor
     {
         private WebGlBuildConfigSO _config;
         private AutoBuilderContext _context;
+        private bool _showCompressionComparison;
 
         public TargetPlatform Platform => TargetPlatform.WebGL;
         public BuildTarget Target => BuildTarget.WebGL;
@@ -33,6 +34,7 @@ namespace AutoBuilder.Editor
             EditorGUILayout.LabelField("WebGL Build Options", EditorStyles.boldLabel);
 
             _config.CompressionFormat = (WebGLCompressionFormat)EditorGUILayout.EnumPopup("Compression Format", _config.CompressionFormat);
+            DrawCompressionFormatInfo(_config.CompressionFormat);
             _config.TemplateName = EditorGUILayout.TextField("WebGL Template", _config.TemplateName);
 
             EditorGUILayout.Space();
@@ -132,6 +134,77 @@ namespace AutoBuilder.Editor
                     EditorUtility.RevealInFinder(folder);
                 }
             }
+        }
+
+        private void DrawCompressionFormatInfo(WebGLCompressionFormat format)
+        {
+            EditorGUILayout.HelpBox(GetCompressionSummary(format), MessageType.Info);
+
+            _showCompressionComparison = EditorGUILayout.Foldout(
+                _showCompressionComparison,
+                "Compare All Compression Formats (Pros & Cons)",
+                true);
+
+            if (!_showCompressionComparison)
+            {
+                return;
+            }
+
+            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+
+            DrawFormatComparisonEntry(
+                "Brotli",
+                "Modern high-ratio compression (.br).",
+                "Smallest build size, fastest player download.",
+                "Slowest build time, requires HTTPS & Content-Encoding: br header.",
+                "Production / release builds (e.g. Penta HTTPS).",
+                format == WebGLCompressionFormat.Brotli);
+
+            EditorGUILayout.Space(4);
+
+            DrawFormatComparisonEntry(
+                "Gzip",
+                "Standard widely-supported compression (.gz).",
+                "Faster builds than Brotli, broad HTTP/HTTPS server support.",
+                "Larger than Brotli (~15-25%), requires Content-Encoding: gzip header.",
+                "Balanced builds, staging, or hosts without Brotli.",
+                format == WebGLCompressionFormat.Gzip);
+
+            EditorGUILayout.Space(4);
+
+            DrawFormatComparisonEntry(
+                "Disabled",
+                "No compression applied to build files.",
+                "Fastest build time, no server header configuration needed.",
+                "Largest download size, slowest initial load for players.",
+                "Fast local iteration and quick debugging.",
+                format == WebGLCompressionFormat.Disabled);
+
+            EditorGUILayout.EndVertical();
+        }
+
+        private static string GetCompressionSummary(WebGLCompressionFormat format)
+        {
+            switch (format)
+            {
+                case WebGLCompressionFormat.Brotli:
+                    return "Brotli (.br) - Highest compression ratio.\n+ Pros: Smallest build size and fastest download for players.\n- Cons: Slowest build time; requires HTTPS and server 'Content-Encoding: br' support (or Decompression Fallback).";
+                case WebGLCompressionFormat.Gzip:
+                    return "Gzip (.gz) - Standard web compression.\n+ Pros: Faster build time than Brotli; widely supported over HTTP and HTTPS.\n- Cons: ~15-25% larger than Brotli; requires server 'Content-Encoding: gzip' support (or Decompression Fallback).";
+                case WebGLCompressionFormat.Disabled:
+                    return "Disabled (Uncompressed) - Raw build output.\n+ Pros: Fastest build time; works on any static host with zero server header setup.\n- Cons: Largest file size and slowest download/load time for players.";
+                default:
+                    return string.Empty;
+            }
+        }
+
+        private static void DrawFormatComparisonEntry(string title, string summary, string pros, string cons, string bestFor, bool isSelected)
+        {
+            EditorGUILayout.LabelField(isSelected ? $"{title} (Selected)" : title, EditorStyles.boldLabel);
+            EditorGUILayout.LabelField(summary, EditorStyles.wordWrappedMiniLabel);
+            EditorGUILayout.LabelField($"Pros: {pros}", EditorStyles.wordWrappedMiniLabel);
+            EditorGUILayout.LabelField($"Cons: {cons}", EditorStyles.wordWrappedMiniLabel);
+            EditorGUILayout.LabelField($"Best for: {bestFor}", EditorStyles.wordWrappedMiniLabel);
         }
 
         public void PreBuild(AutoBuilderContext context)
