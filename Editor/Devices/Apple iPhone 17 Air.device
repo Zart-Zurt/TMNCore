@@ -1,0 +1,70 @@
+{
+  "friendlyName": "Apple iPhone 17 Air",
+  "version": 1,
+  "screens": [
+    {
+      "width": 1260,
+      "height": 2736,
+      "navigationBarHeight": 0,
+      "dpi": 460.0,
+      "orientations": [
+        {
+          "orientation": 1,
+          "safeArea": {
+            "serializedVersion": "2.0",
+            "x": 0.0,
+            "y": 102.0,
+            "width": 1260.0,
+            "height": 2430.0
+          },
+          "cutouts": []
+        },
+        {
+          "orientation": 2,
+          "safeArea": {
+            "serializedVersion": "2.0",
+            "x": 0.0,
+            "y": 204.0,
+            "width": 1260.0,
+            "height": 2430.0
+          },
+          "cutouts": []
+        },
+        {
+          "orientation": 3,
+          "safeArea": {
+            "serializedVersion": "2.0",
+            "x": 204.0,
+            "y": 60.0,
+            "width": 2346.0,
+            "height": 1173.0
+          },
+          "cutouts": []
+        },
+        {
+          "orientation": 4,
+          "safeArea": {
+            "serializedVersion": "2.0",
+            "x": 204.0,
+            "y": 60.0,
+            "width": 2346.0,
+            "height": 1173.0
+          },
+          "cutouts": []
+        }
+      ]
+    }
+  ],
+  "systemInfo": {
+    "operatingSystem": "iOS 19.0",
+    "deviceModel": "iPhone17,2",
+    "processorType": "ARM64",
+    "processorCount": 6,
+    "systemMemorySize": 12288,
+    "graphicsMemorySize": 0,
+    "graphicsDeviceName": "Apple A19 Pro GPU",
+    "graphicsDeviceVendor": "Apple",
+    "graphicsDeviceVersion": "Metal",
+    "graphicsShaderLevel": 50
+  }
+}

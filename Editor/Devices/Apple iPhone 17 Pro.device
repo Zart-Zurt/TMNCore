@@ -1,0 +1,75 @@
+{
+    "friendlyName": "Apple iPhone 17 Pro",
+    "version": 1,
+    "screens": [
+        {
+            "width": 1206,
+            "height": 2622,
+            "navigationBarHeight": 0,
+            "dpi": 460.0,
+	"presentation": {
+    	"overlayPath": "iPhone17Pro_overlay.png",
+"borderSize": {
+                    "x": 50.0,
+                    "y": 40.0,
+                    "z": 50.0,
+                    "w": 50.0
+                },
+                "cornerRadius": 185.0
+	},
+            "orientations": [
+                {
+                    "orientation": 1,
+                    "safeArea": {
+                        "serializedVersion": "2.0",
+                        "x": 0.0,
+                        "y": 102.0,
+                        "width": 1206.0,
+                        "height": 2334.0
+                    },
+                    "cutouts": []
+                },
+                {
+                    "orientation": 2,
+                    "safeArea": {
+                        "serializedVersion": "2.0",
+                        "x": 0.0,
+                        "y": 186.0,
+                        "width": 1206.0,
+                        "height": 2334.0
+                    },
+                    "cutouts": []
+                },
+                {
+                    "orientation": 3,
+                    "safeArea": {
+                        "serializedVersion": "2.0",
+                        "x": 186.0,
+                        "y": 60.0,
+                        "width": 2250.0,
+                        "height": 1146.0
+                    },
+                    "cutouts": []
+                },
+                {
+                    "orientation": 4,
+                    "safeArea": {
+                        "serializedVersion": "2.0",
+                        "x": 0.0,
+                        "y": 0.0,
+                        "width": 2250.0,
+                        "height": 1146.0
+                    },
+                    "cutouts": []
+                }
+            ]
+        }
+    ],
+    "systemInfo": {
+        "deviceModel": "iPhone17,3",
+        "operatingSystem": "iOS 19.0",
+        "processorCount": 6,
+        "processorType": "arm64e",
+        "systemMemorySize": 12288
+    }
+}
