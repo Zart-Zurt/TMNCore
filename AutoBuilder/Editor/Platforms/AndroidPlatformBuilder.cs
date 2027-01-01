@@ -11,6 +11,10 @@ namespace AutoBuilder.Editor
     {
         private AndroidBuildConfigSO _config;
         private AutoBuilderContext _context;
+        private PentaKeystoreStatusResult _pentaStatus;
+        private bool _isKeystoreOperationBusy;
+        private string _keystoreFeedbackMessage = string.Empty;
+        private MessageType _keystoreFeedbackType = MessageType.Info;
 
         public TargetPlatform Platform => TargetPlatform.Android;
         public BuildTarget Target => BuildTarget.Android;
@@ -43,26 +47,18 @@ namespace AutoBuilder.Editor
 
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Keystore & Signing", EditorStyles.boldLabel);
-            _config.UseCustomKeystore = EditorGUILayout.Toggle("Use Custom Keystore", _config.UseCustomKeystore);
+            _config.UsePentaKeystore = EditorGUILayout.Toggle("Use Penta Keystore Vault", _config.UsePentaKeystore);
 
-            if (_config.UseCustomKeystore)
+            if (_config.UsePentaKeystore)
             {
-                EditorGUILayout.BeginHorizontal();
-                _config.KeystorePath = EditorGUILayout.TextField("Keystore Path", _config.KeystorePath);
-                if (GUILayout.Button("Browse", GUILayout.Width(70)))
-                {
-                    var selected = EditorUtility.OpenFilePanel("Select Keystore File", "", "keystore,jks");
-                    if (!string.IsNullOrEmpty(selected))
-                    {
-                        _config.KeystorePath = selected;
-                    }
-                }
-                EditorGUILayout.EndHorizontal();
-
-                _config.KeystorePassword = EditorGUILayout.PasswordField("Keystore Password", _config.KeystorePassword);
-                _config.KeyAlias = EditorGUILayout.TextField("Key Alias", _config.KeyAlias);
-                _config.KeyPassword = EditorGUILayout.PasswordField("Key Password", _config.KeyPassword);
+                DrawPentaKeystoreVaultGUI();
             }
+            else
+            {
+                DrawManualKeystoreGUI();
+            }
+
+            DrawPlayerSettingsSigningSummary();
 
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Device Deployment", EditorStyles.boldLabel);
@@ -114,7 +110,18 @@ namespace AutoBuilder.Editor
             EditorUserBuildSettings.buildAppBundle = effectiveAppBundle;
             PlayerSettings.Android.targetArchitectures = _config.TargetArchitectures;
 
-            var useCustomKeystore = !string.IsNullOrWhiteSpace(context.AndroidKeystorePathOverride) || _config.UseCustomKeystore;
+            var hasCliKeystoreOverride = !string.IsNullOrWhiteSpace(context.AndroidKeystorePathOverride);
+            if (effectiveAppBundle && _config.UsePentaKeystore && !hasCliKeystoreOverride)
+            {
+                EnsurePentaKeystoreReadyForBuild();
+            }
+
+            var useCustomKeystore = hasCliKeystoreOverride || _config.UseCustomKeystore || (_config.UsePentaKeystore && effectiveAppBundle);
+            if (effectiveAppBundle && !useCustomKeystore)
+            {
+                throw new InvalidOperationException("[AutoBuilder Android] AAB builds require a release keystore. Configure Penta Keystore Vault or Custom Keystore before building.");
+            }
+
             if (useCustomKeystore)
             {
                 var rawKeystorePath = !string.IsNullOrWhiteSpace(context.AndroidKeystorePathOverride)
@@ -258,6 +265,279 @@ namespace AutoBuilder.Editor
 
             var folder = Path.Combine(context.OutputDirectory, "Android");
             return Path.Combine(folder, defaultFileName);
+        }
+
+        private void DrawPentaKeystoreVaultGUI()
+        {
+            var effectiveServerUrl = _config.GetEffectivePentaServerUrl();
+            var effectiveSlug = _config.GetEffectivePentaGameSlug();
+
+            _config.PentaServerUrl = EditorGUILayout.TextField("Penta Server URL (Optional)", _config.PentaServerUrl);
+            EditorGUI.BeginDisabledGroup(true);
+            EditorGUILayout.TextField("Effective Server URL", effectiveServerUrl);
+            EditorGUI.EndDisabledGroup();
+
+            _config.PentaGameSlug = EditorGUILayout.TextField("Game Slug (Optional)", _config.PentaGameSlug);
+            EditorGUI.BeginDisabledGroup(true);
+            EditorGUILayout.TextField("Effective Game Slug", effectiveSlug);
+            EditorGUI.EndDisabledGroup();
+
+            var currentSecret = _config.GetEffectivePentaSecretKey();
+            var updatedSecret = EditorGUILayout.PasswordField("Editor Secret Key", currentSecret);
+            if (updatedSecret != currentSecret)
+            {
+                _config.PentaSecretKey = updatedSecret;
+            }
+
+            EditorGUILayout.Space(4);
+            if (_pentaStatus == null)
+            {
+                EditorGUILayout.HelpBox("Status: Not Checked. Click 'Check Penta Status' to verify whether a release keystore is locked on Penta for this game.", MessageType.None);
+            }
+            else if (!_pentaStatus.RequestSucceeded)
+            {
+                EditorGUILayout.HelpBox($"Status Check Failed: {_pentaStatus.ErrorMessage}", MessageType.Error);
+            }
+            else if (_pentaStatus.Exists && _pentaStatus.Metadata != null)
+            {
+                var meta = _pentaStatus.Metadata;
+                EditorGUILayout.HelpBox(
+                    $"Status: Locked on Penta (Write-Once)\n" +
+                    $"File: {meta.fileName} | Alias: {meta.keyAlias}\n" +
+                    $"Cert SHA-256: {meta.certSha256}\n" +
+                    $"File SHA-256: {meta.fileSha256}",
+                    MessageType.Info);
+            }
+            else
+            {
+                EditorGUILayout.HelpBox("Status: Not Registered on Penta. You can safely generate a new release keystore and lock it on Penta.", MessageType.Warning);
+            }
+
+            if (!string.IsNullOrEmpty(_keystoreFeedbackMessage))
+            {
+                EditorGUILayout.HelpBox(_keystoreFeedbackMessage, _keystoreFeedbackType);
+            }
+
+            EditorGUI.BeginDisabledGroup(_isKeystoreOperationBusy);
+            if (GUILayout.Button(_isKeystoreOperationBusy ? "Working..." : "Check Penta Status", GUILayout.Height(26)))
+            {
+                RunCheckPentaStatus(effectiveServerUrl, effectiveSlug, _config.GetEffectivePentaSecretKey());
+            }
+
+            if (_pentaStatus != null && _pentaStatus.RequestSucceeded)
+            {
+                if (_pentaStatus.Exists)
+                {
+                    GUI.backgroundColor = new Color(0.45f, 0.9f, 0.55f);
+                    if (GUILayout.Button("Get Keystore & Apply to PlayerSettings", GUILayout.Height(30)))
+                    {
+                        RunFetchAndApply(effectiveServerUrl, effectiveSlug, _config.GetEffectivePentaSecretKey());
+                    }
+                    GUI.backgroundColor = Color.white;
+
+                    EditorGUILayout.HelpBox("Generate is permanently disabled because a release keystore is already locked on Penta for this game.", MessageType.None);
+                }
+                else
+                {
+                    GUI.backgroundColor = new Color(1f, 0.78f, 0.35f);
+                    if (GUILayout.Button("Generate Keystore & Lock on Penta", GUILayout.Height(30)))
+                    {
+                        var confirmed = EditorUtility.DisplayDialog(
+                            "Confirm Permanent Keystore Generation",
+                            $"This will generate a new PKCS12 RSA-2048 Android release keystore for '{effectiveSlug}' and permanently lock it in Penta Vault.\n\nOnce created, it cannot be overwritten or deleted. Continue?",
+                            "Generate & Lock Permanently",
+                            "Cancel");
+
+                        if (confirmed)
+                        {
+                            RunGenerateAndUpload(effectiveServerUrl, effectiveSlug, _config.GetEffectivePentaSecretKey());
+                        }
+                    }
+                    GUI.backgroundColor = Color.white;
+                }
+            }
+            EditorGUI.EndDisabledGroup();
+        }
+
+        private void DrawManualKeystoreGUI()
+        {
+            _config.UseCustomKeystore = EditorGUILayout.Toggle("Use Custom Keystore", _config.UseCustomKeystore);
+            if (!_config.UseCustomKeystore)
+            {
+                return;
+            }
+
+            EditorGUILayout.BeginHorizontal();
+            _config.KeystorePath = EditorGUILayout.TextField("Keystore Path", _config.KeystorePath);
+            if (GUILayout.Button("Browse", GUILayout.Width(70)))
+            {
+                var selected = EditorUtility.OpenFilePanel("Select Keystore File", "", "keystore,jks");
+                if (!string.IsNullOrEmpty(selected))
+                {
+                    _config.KeystorePath = selected;
+                }
+            }
+            EditorGUILayout.EndHorizontal();
+
+            _config.KeystorePassword = EditorGUILayout.PasswordField("Keystore Password", _config.KeystorePassword);
+            _config.KeyAlias = EditorGUILayout.TextField("Key Alias", _config.KeyAlias);
+            _config.KeyPassword = EditorGUILayout.PasswordField("Key Password", _config.KeyPassword);
+        }
+
+        private void DrawPlayerSettingsSigningSummary()
+        {
+            EditorGUILayout.Space(4);
+            var hasPasswords = !string.IsNullOrEmpty(PlayerSettings.Android.keystorePass) &&
+                               !string.IsNullOrEmpty(PlayerSettings.Android.keyaliasPass);
+            EditorGUILayout.LabelField("Active PlayerSettings Signing", EditorStyles.miniBoldLabel);
+            EditorGUI.BeginDisabledGroup(true);
+            EditorGUILayout.Toggle("Use Custom Keystore", PlayerSettings.Android.useCustomKeystore);
+            EditorGUILayout.TextField("Keystore Name", PlayerSettings.Android.keystoreName);
+            EditorGUILayout.TextField("Key Alias", PlayerSettings.Android.keyaliasName);
+            EditorGUILayout.Toggle("Session Passwords Loaded", hasPasswords);
+            EditorGUI.EndDisabledGroup();
+        }
+
+        private async void RunCheckPentaStatus(string serverUrl, string gameSlug, string secretKey)
+        {
+            _isKeystoreOperationBusy = true;
+            _keystoreFeedbackMessage = string.Empty;
+            RequestRepaint();
+
+            try
+            {
+                _pentaStatus = await PentaAndroidKeystoreClient.CheckStatusAsync(serverUrl, gameSlug, secretKey);
+                if (!_pentaStatus.RequestSucceeded)
+                {
+                    _keystoreFeedbackMessage = _pentaStatus.ErrorMessage;
+                    _keystoreFeedbackType = MessageType.Error;
+                }
+            }
+            catch (Exception ex)
+            {
+                _keystoreFeedbackMessage = ex.Message;
+                _keystoreFeedbackType = MessageType.Error;
+            }
+            finally
+            {
+                _isKeystoreOperationBusy = false;
+                RequestRepaint();
+            }
+        }
+
+        private async void RunFetchAndApply(string serverUrl, string gameSlug, string secretKey)
+        {
+            _isKeystoreOperationBusy = true;
+            _keystoreFeedbackMessage = string.Empty;
+            RequestRepaint();
+
+            try
+            {
+                var result = await PentaAndroidKeystoreClient.FetchAndApplyAsync(serverUrl, gameSlug, secretKey, _config);
+                if (result.Succeeded)
+                {
+                    _keystoreFeedbackMessage = $"Keystore synced and applied to PlayerSettings.\nLocal Path: {result.LocalPath}";
+                    _keystoreFeedbackType = MessageType.Info;
+                }
+                else
+                {
+                    _keystoreFeedbackMessage = result.ErrorMessage;
+                    _keystoreFeedbackType = MessageType.Error;
+                }
+            }
+            catch (Exception ex)
+            {
+                _keystoreFeedbackMessage = ex.Message;
+                _keystoreFeedbackType = MessageType.Error;
+            }
+            finally
+            {
+                _isKeystoreOperationBusy = false;
+                RequestRepaint();
+            }
+        }
+
+        private async void RunGenerateAndUpload(string serverUrl, string gameSlug, string secretKey)
+        {
+            _isKeystoreOperationBusy = true;
+            _keystoreFeedbackMessage = string.Empty;
+            RequestRepaint();
+
+            try
+            {
+                var displayName = string.IsNullOrWhiteSpace(Application.productName) ? gameSlug : Application.productName;
+                var result = await PentaAndroidKeystoreClient.GenerateAndUploadAsync(serverUrl, gameSlug, secretKey, displayName, _config);
+                if (result.Succeeded)
+                {
+                    _pentaStatus = new PentaKeystoreStatusResult
+                    {
+                        RequestSucceeded = true,
+                        StatusCode = result.StatusCode,
+                        Exists = true,
+                        GameSlug = gameSlug,
+                        Metadata = result.Metadata
+                    };
+                    _keystoreFeedbackMessage = $"New keystore generated, permanently locked on Penta, and applied to PlayerSettings.\nLocal Path: {result.LocalPath}\nCert SHA-256: {result.Metadata?.certSha256}";
+                    _keystoreFeedbackType = MessageType.Info;
+                }
+                else
+                {
+                    _keystoreFeedbackMessage = result.ErrorMessage;
+                    _keystoreFeedbackType = MessageType.Error;
+                }
+            }
+            catch (Exception ex)
+            {
+                _keystoreFeedbackMessage = ex.Message;
+                _keystoreFeedbackType = MessageType.Error;
+            }
+            finally
+            {
+                _isKeystoreOperationBusy = false;
+                RequestRepaint();
+            }
+        }
+
+        private void EnsurePentaKeystoreReadyForBuild()
+        {
+            var localPath = ResolveKeystorePath(_config.KeystorePath?.Trim());
+            var hasCredentials = !string.IsNullOrEmpty(_config.KeystorePassword) &&
+                                 !string.IsNullOrEmpty(_config.KeyAlias) &&
+                                 !string.IsNullOrEmpty(_config.KeyPassword);
+
+            var localFileValid = !string.IsNullOrEmpty(localPath) && File.Exists(localPath);
+            if (localFileValid && hasCredentials && !string.IsNullOrWhiteSpace(_config.LastSyncedKeystoreSha256))
+            {
+                var localSha = AndroidKeytoolRunner.ComputeFileSha256(localPath);
+                if (!string.Equals(localSha, _config.LastSyncedKeystoreSha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    localFileValid = false;
+                }
+            }
+
+            if (localFileValid && hasCredentials)
+            {
+                return;
+            }
+
+            var serverUrl = _config.GetEffectivePentaServerUrl();
+            var gameSlug = _config.GetEffectivePentaGameSlug();
+            var secretKey = _config.GetEffectivePentaSecretKey();
+
+            Debug.Log("[AutoBuilder Android] Local keystore is missing, incomplete, or mismatched. Fetching canonical keystore from Penta Vault...");
+            var fetchResult = PentaAndroidKeystoreClient.FetchAndApplySync(serverUrl, gameSlug, secretKey, _config);
+            if (!fetchResult.Succeeded)
+            {
+                throw new InvalidOperationException($"[AutoBuilder Android] Cannot build AAB without a valid Penta Vault keystore: {fetchResult.ErrorMessage}");
+            }
+        }
+
+        private static void RequestRepaint()
+        {
+            if (EditorWindow.focusedWindow != null)
+            {
+                EditorWindow.focusedWindow.Repaint();
+            }
         }
 
         private static string ResolveKeystorePath(string rawPath)

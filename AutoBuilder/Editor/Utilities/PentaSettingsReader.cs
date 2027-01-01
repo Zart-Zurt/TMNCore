@@ -1,3 +1,4 @@
+using System;
 using UnityEditor;
 using UnityEngine;
 
@@ -39,6 +40,43 @@ namespace AutoBuilder.Editor
 
             var prop = serializedObject.FindProperty("apiKey");
             return prop != null ? prop.stringValue.Trim() : string.Empty;
+        }
+
+        public static string GetEditorSecretKey(string gameIdOverride = null)
+        {
+            var envSecret = Environment.GetEnvironmentVariable("PENTA_SECRET_KEY");
+            if (!string.IsNullOrWhiteSpace(envSecret))
+            {
+                return envSecret.Trim();
+            }
+
+            envSecret = Environment.GetEnvironmentVariable("AUTOBUILDER_PENTA_SECRET_KEY");
+            if (!string.IsNullOrWhiteSpace(envSecret))
+            {
+                return envSecret.Trim();
+            }
+
+            var effectiveGameId = !string.IsNullOrWhiteSpace(gameIdOverride)
+                ? gameIdOverride.Trim()
+                : GetGameId();
+
+            if (!string.IsNullOrEmpty(effectiveGameId))
+            {
+                var perGameSecret = EditorPrefs.GetString($"Penta_EditorSecretKey_{effectiveGameId}", string.Empty);
+                if (!string.IsNullOrWhiteSpace(perGameSecret))
+                {
+                    return perGameSecret.Trim();
+                }
+            }
+
+            var androidSecret = EditorPrefs.GetString("AutoBuilder_Android_PentaSecretKey", string.Empty);
+            if (!string.IsNullOrWhiteSpace(androidSecret))
+            {
+                return androidSecret.Trim();
+            }
+
+            var webGlSecret = EditorPrefs.GetString("AutoBuilder_WebGL_PentaSecretKey", string.Empty);
+            return webGlSecret?.Trim() ?? string.Empty;
         }
 
         private static SerializedObject GetPentaSettingsSerializedObject()
