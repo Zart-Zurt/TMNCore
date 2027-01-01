@@ -1,0 +1,104 @@
+{
+  "friendlyName": "Samsung Galaxy Z Fold 8 (Unfolded)",
+  "version": 1,
+  "screens": [
+    {
+      "width": 1848,
+      "height": 2448,
+      "navigationBarHeight": 120,
+      "dpi": 403.0,
+      "orientations": [
+        {
+          "orientation": 1,
+          "safeArea": {
+            "serializedVersion": "2.0",
+            "x": 0.0,
+            "y": 0.0,
+            "width": 1848.0,
+            "height": 2360.0
+          },
+          "cutouts": [
+            {
+              "serializedVersion": "2.0",
+              "x": 1350.0,
+              "y": 2360.0,
+              "width": 72.0,
+              "height": 88.0
+            }
+          ]
+        },
+        {
+          "orientation": 2,
+          "safeArea": {
+            "serializedVersion": "2.0",
+            "x": 0.0,
+            "y": 88.0,
+            "width": 1848.0,
+            "height": 2360.0
+          },
+          "cutouts": [
+            {
+              "serializedVersion": "2.0",
+              "x": 426.0,
+              "y": 0.0,
+              "width": 72.0,
+              "height": 88.0
+            }
+          ]
+        },
+        {
+          "orientation": 3,
+          "safeArea": {
+            "serializedVersion": "2.0",
+            "x": 88.0,
+            "y": 0.0,
+            "width": 2360.0,
+            "height": 1848.0
+          },
+          "cutouts": [
+            {
+              "serializedVersion": "2.0",
+              "x": 0.0,
+              "y": 1350.0,
+              "width": 88.0,
+              "height": 72.0
+            }
+          ]
+        },
+        {
+          "orientation": 4,
+          "safeArea": {
+            "serializedVersion": "2.0",
+            "x": 0.0,
+            "y": 0.0,
+            "width": 2360.0,
+            "height": 1848.0
+          },
+          "cutouts": [
+            {
+              "serializedVersion": "2.0",
+              "x": 2360.0,
+              "y": 426.0,
+              "width": 88.0,
+              "height": 72.0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "systemInfo": {
+    "operatingSystem": "Android OS 17 / API-37",
+    "deviceModel": "samsung SM-F976B",
+    "deviceType": 1,
+    "operatingSystemFamily": 0,
+    "processorType": "ARM64 FP ASIMD AES",
+    "processorCount": 8,
+    "systemMemorySize": 12288,
+    "graphicsMemorySize": 0,
+    "graphicsDeviceName": "Adreno (TM) 840",
+    "graphicsDeviceVendor": "Qualcomm",
+    "graphicsDeviceVersion": "Vulkan 1.3.0",
+    "graphicsShaderLevel": 50
+  }
+}
